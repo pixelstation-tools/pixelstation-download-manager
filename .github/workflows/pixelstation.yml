@@ -83,7 +83,7 @@ jobs:
               'Source: "{#Root}\\NOTICE-PIXELSTATION.md"; DestDir: "{app}"; DestName: "NOTICE-PIXELSTATION.txt"; Flags: ignoreversion')
 
           # Icon: Pixel Station logo in place of the MDM icon.
-          data = urllib.request.urlopen("https://pixelcv.pages.dev/icon-192.png").read()
+          data = urllib.request.urlopen(urllib.request.Request("https://pixelcv.pages.dev/icon-192.png", headers={"User-Agent": "Mozilla/5.0"})).read()
           img = Image.open(io.BytesIO(data)).convert("RGBA")
           icons = Path("crates/app/assets/icons/app")
           img.save(icons / "mdm.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
