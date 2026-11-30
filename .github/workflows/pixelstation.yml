@@ -1,0 +1,167 @@
+name: Pixel Station build
+
+# Builds "Pixel Station Download Manager" from the upstream Mister Download Manager source
+# (tag v0.5.2, GPL-3.0-or-later, by Ahmed Nefzaoui). The changes are listed in
+# NOTICE-PIXELSTATION.md and committed to the pixel-station branch, which is the
+# corresponding source of the released files.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      UPSTREAM_TAG: v0.5.2
+      FORK_REPO: pixelstation-tools/pixelstation-download-manager
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Take the upstream tag as the base
+        run: |
+          git config user.name "Pixel Station"
+          git config user.email "362315114+pixelstation-tools@users.noreply.github.com"
+          git fetch https://github.com/anefzaoui/misterdownloadmanager.git "refs/tags/${UPSTREAM_TAG}:refs/tags/upstream-${UPSTREAM_TAG}"
+          git checkout -B pixel-station "upstream-${UPSTREAM_TAG}"
+          git checkout origin/main -- .github
+          git log -1 --format='base commit %H'
+
+      - name: Rebrand
+        run: |
+          python -m pip install --quiet pillow
+          python - <<'PY'
+          import io, re, urllib.request
+          from pathlib import Path
+          from PIL import Image
+
+          def sub(path, old, new, count=1):
+              p = Path(path)
+              s = p.read_text(encoding="utf-8")
+              assert old in s, (path, old)
+              p.write_text(s.replace(old, new), encoding="utf-8", newline="")
+
+          FORK = "https://github.com/pixelstation-tools/pixelstation-download-manager"
+          NAME = "Pixel Station Download Manager"
+          PUB = "Pixel Station (based on Mister Download Manager by Ahmed Nefzaoui)"
+
+          # In-app: repository links, update source, window title, no automatic update check.
+          sub("crates/app/src/help.rs", 'pub const REPO: &str = "https://github.com/anefzaoui/misterdownloadmanager";',
+              'pub const REPO: &str = "' + FORK + '";')
+          sub("crates/app/src/help.rs", "https://api.github.com/repos/anefzaoui/misterdownloadmanager/releases/latest",
+              "https://api.github.com/repos/pixelstation-tools/pixelstation-download-manager/releases/latest")
+          sub("crates/app/src/main.rs", 'concat!("Mister Download Manager ", env!("CARGO_PKG_VERSION"))',
+              'concat!("Pixel Station Download Manager ", env!("CARGO_PKG_VERSION"))')
+          sub("crates/app/src/settings.rs", "update_check: true,", "update_check: false,")
+
+          # Exe version info.
+          sub("crates/app/build.rs", '.set("ProductName", "Mister Download Manager")', '.set("ProductName", "' + NAME + '")')
+          sub("crates/app/build.rs", '.set("FileDescription", "Mister Download Manager")', '.set("FileDescription", "' + NAME + '")')
+          sub("crates/app/build.rs", '.set("CompanyName", "Ahmed Nefzaoui")', '.set("CompanyName", "' + PUB + '")')
+          sub("crates/app/build.rs", '"Copyright (C) 2026 Ahmed Nefzaoui. GPL-3.0-or-later."',
+              '"Copyright (C) 2026 Ahmed Nefzaoui. Modified by Pixel Station. GPL-3.0-or-later."')
+
+          # Installer.
+          iss = "tools/installer/mdm.iss"
+          sub(iss, '#define AppName "Mister Download Manager"', '#define AppName "' + NAME + '"')
+          sub(iss, "AppId={{667DB4D8-32C2-4487-A0E5-5825BF29778C}", "AppId={{5B1E6C0A-7D3F-4A52-9C84-3F2A9E71D0B6}")
+          sub(iss, "AppPublisher=Ahmed Nefzaoui", "AppPublisher=" + PUB)
+          sub(iss, "AppPublisherURL=https://github.com/anefzaoui/misterdownloadmanager", "AppPublisherURL=" + FORK)
+          sub(iss, "AppSupportURL=https://github.com/anefzaoui/misterdownloadmanager/issues", "AppSupportURL=" + FORK + "/issues")
+          sub(iss, "AppUpdatesURL=https://github.com/anefzaoui/misterdownloadmanager/releases", "AppUpdatesURL=" + FORK + "/releases")
+          sub(iss, "AppCopyright=Copyright (C) 2026 Ahmed Nefzaoui", "AppCopyright=Copyright (C) 2026 Ahmed Nefzaoui. Modified by Pixel Station.")
+          sub(iss, "VersionInfoCompany=Ahmed Nefzaoui", "VersionInfoCompany=" + PUB)
+          sub(iss, 'Source: "{#Root}\\ATTRIBUTION.md"; DestDir: "{app}"; DestName: "ATTRIBUTION.txt"; Flags: ignoreversion',
+              'Source: "{#Root}\\ATTRIBUTION.md"; DestDir: "{app}"; DestName: "ATTRIBUTION.txt"; Flags: ignoreversion\n'
+              'Source: "{#Root}\\NOTICE-PIXELSTATION.md"; DestDir: "{app}"; DestName: "NOTICE-PIXELSTATION.txt"; Flags: ignoreversion')
+
+          # Icon: Pixel Station logo in place of the MDM icon.
+          data = urllib.request.urlopen("https://pixelcv.pages.dev/icon-192.png").read()
+          img = Image.open(io.BytesIO(data)).convert("RGBA")
+          icons = Path("crates/app/assets/icons/app")
+          img.save(icons / "mdm.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+          for size in (16, 20, 24, 32, 48, 64, 128, 256):
+              img.resize((size, size), Image.LANCZOS).save(icons / f"mdm-{size}.png")
+
+          # Notice.
+          lines = [
+              "# Pixel Station Download Manager",
+              "",
+              "This program is a modified version of **Mister Download Manager** (MDM) by **Ahmed Nefzaoui**,",
+              "version 0.5.2, from https://github.com/anefzaoui/misterdownloadmanager.",
+              "",
+              "Original work: Copyright (c) 2026 Ahmed Nefzaoui. Licensed under the GNU General Public License,",
+              "version 3 or (at your option) any later version (see LICENSE). This modified version is released",
+              "under the same license. It is not made or endorsed by the original author.",
+              "",
+              "## What Pixel Station changed",
+              "",
+              "- Name, window title, installer name, publisher and file version text: Pixel Station Download Manager.",
+              "- Application and installer icon: the Pixel Station logo.",
+              "- Installer AppId, so it installs next to the original MDM without replacing it.",
+              "- Links to the repository, issues and releases point to " + FORK + ".",
+              "- Automatic update check is off by default (updates come from the Pixel Station releases page).",
+              "- This notice file, added to the source and to the installer.",
+              "",
+              "Everything else is unchanged upstream code. The complete corresponding source of each release is",
+              "the pixel-station branch (and the release tag) of " + FORK + ". Third-party credits stay in",
+              "ATTRIBUTION.md. The creator's sponsor link inside the app still points to the original author.",
+          ]
+          Path("NOTICE-PIXELSTATION.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+          git add -A
+          git commit -q -m "Pixel Station rebrand of Mister Download Manager ${UPSTREAM_TAG} (see NOTICE-PIXELSTATION.md)"
+          git push -f origin pixel-station
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ps-${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ps-${{ runner.os }}-cargo-
+
+      - name: IP-to-country table
+        run: python tools/geo/build.py --release
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Build installer and zips
+        shell: pwsh
+        run: ./tools/installer/build.ps1
+
+      - name: Rename and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd target/dist
+          v=$(grep -m1 '^version' ../../Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          cp "MisterDownloadManager-$v-setup.exe" "PixelStation-DownloadManager-$v-setup.exe"
+          cp "MisterDownloadManager-$v-portable.zip" "PixelStation-DownloadManager-$v-portable.zip"
+          sha256sum PixelStation-DownloadManager-* > SHA256SUMS-PixelStation.txt
+          cat SHA256SUMS-PixelStation.txt
+          tag="v$v-pixelstation.${{ github.run_number }}"
+          cd ../..
+          git tag "$tag"
+          git push origin "$tag"
+          gh release create "$tag" --repo "$FORK_REPO" --title "Pixel Station Download Manager $v (build ${{ github.run_number }})" \
+            --notes "Based on Mister Download Manager $v by Ahmed Nefzaoui (GPL-3.0-or-later). Modified by Pixel Station, see NOTICE-PIXELSTATION.md. Source: https://github.com/$FORK_REPO/tree/pixel-station . The installer is not code-signed, so Windows SmartScreen may ask you to click More info, then Run anyway." \
+            "target/dist/PixelStation-DownloadManager-$v-setup.exe" \
+            "target/dist/PixelStation-DownloadManager-$v-portable.zip" \
+            "target/dist/SHA256SUMS-PixelStation.txt"
